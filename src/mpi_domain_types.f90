@@ -25,7 +25,7 @@ module mpi_domain_types
       !! Core decomposition per dimension
       integer :: coords(3) = -1
       !! Coordinates of this rank
-      logical :: PERIODIC(3) = .false.
+      logical :: periodic(3) = .false.
       !! Periodicity per dimension
       integer :: neighbors(6) = MPI_PROC_NULL
       !! Ranks of [W, E, S, N, L, H] neighbors
@@ -155,10 +155,7 @@ contains
       !! this is the fast path that skips boundary condition application entirely.
       !! Populates `self%is_boundary_face` and `self%is_interior`.
       class(mpi_domain_t), intent(inout) :: self
-      self%is_boundary_face = .false.
-      where (self%neighbors == MPI_PROC_NULL)
-         self%is_boundary_face = .true.
-      end where
+      self%is_boundary_face = (self%neighbors == MPI_PROC_NULL)
       self%is_interior = .not. any(self%is_boundary_face)
    end subroutine check_physical_boundaries
 
