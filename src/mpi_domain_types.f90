@@ -1,4 +1,5 @@
 module mpi_domain_types
+   use, intrinsic :: iso_fortran_env, only: error_unit
    use lib_mpi_enums, only: X_DIR, Y_DIR, Z_DIR, D_WEST, D_EAST, D_SOUTH, D_NORTH, D_LOW, D_HIGH, PERIODIC
    use mpi_f08, only: MPI_Cart_coords, MPI_Cart_create, MPI_Cart_shift, MPI_Comm_rank, MPI_Comm_size, MPI_Dims_create, MPI_Cart_rank
    use mpi_f08, only: MPI_COMM_WORLD, MPI_SUCCESS, MPI_Comm, MPI_PROC_NULL, MPI_Abort
@@ -248,10 +249,9 @@ contains
    subroutine domain_log_message(self, msg)
       class(mpi_domain_t), intent(in) :: self
       character(len=*), intent(in) :: msg
-      character(len=256) :: formatted_msg
 
-      write (formatted_msg, "(A,I0,A,A)") "[", self%rank, "] ", trim(msg)
-      print *, trim(formatted_msg)
+      write(error_unit, "(A,I0,A,A)") "[", self%rank, "] ", trim(msg)
+      flush(error_unit)
    end subroutine domain_log_message
 
    pure function validate_periodic_bcs_symmetric(bc_types) result(rc)
