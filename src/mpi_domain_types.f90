@@ -10,7 +10,9 @@ module mpi_domain_types
 
    type, public :: mpi_domain_t
       private
-      type(MPI_Comm) :: comm
+      logical :: initialized = .false.
+         !! `True` once `initialize()` has succeeded and before `finalize()`.
+      type(MPI_Comm) :: comm = MPI_COMM_NULL
          !! Cartesian communicator
       integer :: rank = -1
          !! Rank in Cartesian communicator
@@ -48,12 +50,11 @@ module mpi_domain_types
       procedure, private :: set_periodicity
       procedure, private :: check_physical_boundaries
       procedure :: log_message => domain_log_message
-
    end type mpi_domain_t
 
 contains
 
-   module subroutine initialize_mpi_domain(self, requested_dims, boundary_conditions, parent_comm)
+   subroutine initialize_mpi_domain(self, requested_dims, boundary_conditions, parent_comm)
       !! Initializes the MPI Cartesian domain instance.
       !!
       !! The initialization order matters:
@@ -72,6 +73,10 @@ contains
       type(MPI_Comm) :: comm_parent, comm_cart
       integer :: ierr, parent_size, rc
 
+      if (self%initialized) then
+         call self%abort("ERROR: MPI: mpi_domain_t is already initialized. Call finalize() first.")
+      end if
+
       comm_parent = MPI_COMM_WORLD
       if (present(parent_comm)) comm_parent = parent_comm
       self%comm = comm_parent
@@ -79,16 +84,16 @@ contains
       call MPI_Comm_size(comm_parent, parent_size, ierr)
       if (ierr /= MPI_SUCCESS) call self%abort("ERROR: MPI: Comm_size failed..")
 
+      rc = validate_periodic_bcs_symmetric(boundary_conditions)
+      if (rc == -1) call self%abort("ERROR: MPI: Invalid BC: X-axis periodic must be set on both West and East, or neither.")
+      if (rc == -2) call self%abort("ERROR: MPI: Invalid BC: Y-axis periodic must be set on both South and North, or neither.")
+      if (rc == -3) call self%abort("ERROR: MPI: Invalid BC: Z-axis periodic must be set on both Low and High, or neither.")
+
       ! Decomposes cores in a Cartesian 3-dimensional X(, Y(, Z)) grid
-      self%ndims = 3 ! Hardcoded to 3D problems - extending it to 2D/1D not in scope
+      self%ndims = 3
       self%dims = requested_dims
       call MPI_Dims_create(nnodes=parent_size, ndims=self%ndims, dims=self%dims, ierror=ierr)
-      if (ierr /= MPI_SUCCESS) call self%abort("ERROR: MPI: Dims_create failed..")
-
-      rc = validate_periodic_bcs_symmetric(boundary_conditions)
-      if (rc == -1) call self%abort("ERROR: MPI: Invalid BC: X-axis periodic must be set on both West and East, or neither")
-      if (rc == -2) call self%abort("ERROR: MPI: Invalid BC: Y-axis periodic must be set on both South and North, or neither")
-      if (rc == -3) call self%abort("ERROR: MPI: Invalid BC: Z-axis periodic must be set on both Low and High, or neither")
+      if (ierr /= MPI_SUCCESS) call self%abort("ERROR: MPI: Dims_create failed.")
 
       call self%set_periodicity(boundary_conditions)
 
@@ -105,9 +110,8 @@ contains
       if (ierr /= MPI_SUCCESS) call self%abort("ERROR: MPI: Cart_coords failed..")
 
       call self%determine_neighbors()
-
       call self%check_physical_boundaries()
-
+      self%initialized = .true.
    end subroutine initialize_mpi_domain
 
    module subroutine set_periodicity(self, bc_types)
