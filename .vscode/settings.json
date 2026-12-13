@@ -65,4 +65,13 @@
         "-Wimplicit-procedure",
         "-Wcharacter-truncation",
     ],
+    "customLocalFormatters.formatters": [
+        {
+            "command": "codee format --on-error force -",
+            "languages": [
+                "FortranFreeForm",
+                "FortranFixedForm"
+            ],
+        }
+    ],
 }

@@ -6,34 +6,34 @@ module mpi_domain_types
    private
 
    integer, parameter :: ABORT_ERRORCODE = 111
-      !! Errorcode highlighting internal library failures.
+   !! Errorcode highlighting internal library failures.
 
    type, public :: mpi_domain_t
       private
       logical :: initialized = .false.
-         !! `True` once `initialize()` has succeeded and before `finalize()`.
+      !! `True` once `initialize()` has succeeded and before `finalize()`.
       type(MPI_Comm) :: comm = MPI_COMM_NULL
-         !! Cartesian communicator
+      !! Cartesian communicator
       integer :: rank = -1
-         !! Rank in Cartesian communicator
+      !! Rank in Cartesian communicator
       integer :: size = -1
-         !! Size of Cartesian communicator
+      !! Size of Cartesian communicator
       integer :: ndims = 3
-         !! Number of dimensions
+      !! Number of dimensions
       integer :: dims(3) = 0
-         !! Core decomposition per dimension
+      !! Core decomposition per dimension
       integer :: coords(3) = -1
-         !! Coordinates of this rank
-      logical :: periodic(3) = .false.
-         !! Periodicity per dimension
+      !! Coordinates of this rank
+      logical :: PERIODIC(3) = .false.
+      !! Periodicity per dimension
       integer :: neighbors(6) = MPI_PROC_NULL
-         !! Ranks of [W, E, S, N, L, H] neighbors
+      !! Ranks of [W, E, S, N, L, H] neighbors
       logical :: reorder = .true.
-         !! Allow MPI to reorder ranks for topology-aware placement (NUMA, socket affinity).
+      !! Allow MPI to reorder ranks for topology-aware placement (NUMA, socket affinity).
       logical, public :: is_boundary_face(6) = .false.
-         !! `True` if face is a physical boundary. Public to avoid getter overhead in hot loops.
+      !! `True` if face is a physical boundary. Public to avoid getter overhead in hot loops.
       logical, public :: is_interior = .true.
-         !! `True` if rank has no physical boundary faces. Public to avoid getter overhead in hot loops.
+      !! `True` if rank has no physical boundary faces. Public to avoid getter overhead in hot loops.
    contains
       procedure, public :: initialize => initialize_mpi_domain
       procedure, public :: get_communicator => get_domain_communicator
@@ -133,12 +133,13 @@ contains
       !! Finds the ranks of the 6 nearest neighbors by shifting ±1 in X, Y, and Z. Populates `self%neighbors(6)`.
       class(mpi_domain_t), intent(in out) :: self
       integer :: ierr, west, east, south, north, low, high
+
       call MPI_Cart_shift(comm=self%comm, direction=X_DIR, disp=1, rank_source=west, rank_dest=east, ierror=ierr)
-      if (ierr /= MPI_SUCCESS) call self%abort("ERROR: MPI: Cart_shift failed..")
+      if (ierr /= MPI_SUCCESS) call self%abort("ERROR: MPI: Cart_shift (X) failed..")
       call MPI_Cart_shift(comm=self%comm, direction=Y_DIR, disp=1, rank_source=south, rank_dest=north, ierror=ierr)
-      if (ierr /= MPI_SUCCESS) call self%abort("ERROR: MPI: Cart_shift failed..")
+      if (ierr /= MPI_SUCCESS) call self%abort("ERROR: MPI: Cart_shift (Y) failed..")
       call MPI_Cart_shift(comm=self%comm, direction=Z_DIR, disp=1, rank_source=low, rank_dest=high, ierror=ierr)
-      if (ierr /= MPI_SUCCESS) call self%abort("ERROR: MPI: Cart_shift failed..")
+      if (ierr /= MPI_SUCCESS) call self%abort("ERROR: MPI: Cart_shift (Z) failed..")
 
       self%neighbors = [west, east, south, north, low, high]
    end subroutine determine_neighbors
@@ -189,8 +190,8 @@ contains
 
    pure function get_domain_dims(self) result(dims)
       class(mpi_domain_t), intent(in) :: self
-      integer :: requested_dims(3)
-      requested_dims = self%dims
+      integer :: dims(3)
+      dims = self%dims
    end function get_domain_dims
 
    pure function get_periodic_dims(self) result(periodic_dims)
@@ -216,6 +217,7 @@ contains
       character(len=*), intent(in) :: msg
       integer, intent(in), optional :: errorcode
       integer :: errcode_
+
       call self%log_message(msg)
       errcode_ = ABORT_ERRORCODE
       if (present(errorcode)) errcode_ = errorcode
@@ -238,23 +240,17 @@ contains
       integer :: rc
       rc = 0
 
-      ! X-axis
       if ((bc_types(D_WEST) == PERIODIC) .neqv. (bc_types(D_EAST) == PERIODIC)) then
          rc = -1
          return
       end if
-
-      ! Y-axis
       if ((bc_types(D_SOUTH) == PERIODIC) .neqv. (bc_types(D_NORTH) == PERIODIC)) then
          rc = -2
          return
       end if
-
-      ! Z-axis
       if ((bc_types(D_LOW) == PERIODIC) .neqv. (bc_types(D_HIGH) == PERIODIC)) then
          rc = -3
          return
       end if
-
    end function validate_periodic_bcs_symmetric
 end module mpi_domain_types
