@@ -36,6 +36,7 @@ module mpi_domain_types
       !! `True` if rank has no physical boundary faces. Public to avoid getter overhead in hot loops.
    contains
       procedure, public :: initialize => initialize_mpi_domain
+      procedure, public :: is_initialized => get_is_initialized
       procedure, public :: get_communicator => get_domain_communicator
       procedure, public :: get_rank => get_domain_rank
       procedure, public :: get_neighbors => get_domain_neighbors
@@ -43,6 +44,8 @@ module mpi_domain_types
       procedure, public :: get_coords => get_decomposition_coords
       procedure, public :: get_dims => get_domain_dims
       procedure, public :: get_periodicity => get_periodic_dims
+      procedure, public :: get_is_boundary_face
+      procedure, public :: get_is_interior
       procedure, public :: coords_to_rank
       procedure, public :: abort => abort_mpi_processes
 
@@ -200,11 +203,29 @@ contains
       periodic_dims = self%periodic
    end function get_periodic_dims
 
+   pure function get_is_boundary_face(self) result(faces)
+      class(mpi_domain_t), intent(in) :: self
+      logical :: faces(6)
+      faces = self%is_boundary_face
+   end function get_is_boundary_face
+
+   pure function get_is_interior(self) result(flag)
+      class(mpi_domain_t), intent(in) :: self
+      logical :: flag
+      flag = self%is_interior
+   end function get_is_interior
+
+   pure function get_is_initialized(self) result(flag)
+      class(mpi_domain_t), intent(in) :: self
+      logical :: flag
+      flag = self%initialized
+   end function get_is_initialized
+
    function coords_to_rank(self, coords) result(rank)
       class(mpi_domain_t), intent(in) :: self
       integer, intent(in) :: coords(3)
-      integer :: rank
-      integer :: ierr
+      integer :: rank, ierr
+      if (.not. self%initialized) call self%abort("ERROR: MPI: coords_to_rank called on uninitialized domain.")
       call MPI_Cart_rank(self%comm, coords, rank, ierr)
       if (ierr /= MPI_SUCCESS) call self%abort("ERROR: MPI: Cart_rank failed..")
    end function coords_to_rank

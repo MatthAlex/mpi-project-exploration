@@ -26,11 +26,11 @@ program test_sendrecv_3D
    integer :: dir_val_int(6)
    !! Dirichlet values
 
-   nx = 16
-   ny = 17
-   nz = 18
+   nx = 160
+   ny = 170
+   nz = 180
 
-   iterations = 2
+   iterations = 200
 
    boundaries = [PERIODIC, PERIODIC, DIRICHLET, NEUMANN, NEUMANN, NEUMANN]
    core_decomposition = 0
@@ -52,43 +52,35 @@ program test_sendrecv_3D
 
    start = MPI_WTime()
    do i = 1, iterations
-      if (rank == 0) print *, "Iteration:", i
-
-      if (rank == 0) print *, "Array"
       call update_mpi_halo(domain=domain, array=array)
       call update_boundaries(domain=domain, array=array, bc_types=boundaries, dirichlet_values=dir_val)
 
       call check_halo_real(domain=domain, array=array)
       call check_boundary_real(domain=domain, array=array, bc_types=boundaries, dirichlet_values=dir_val)
 
-      if (rank == 0) print *, "Array smol"
       call update_mpi_halo(domain=domain, array=array_smol)
       call update_boundaries(domain=domain, array=array_smol, bc_types=boundaries, dirichlet_values=dir_val)
 
       call check_halo_real(domain=domain, array=array_smol)
       call check_boundary_real(domain=domain, array=array_smol, bc_types=boundaries, dirichlet_values=dir_val)
 
-      if (rank == 0) print *, "Array Int"
       call update_mpi_halo(domain=domain, array=array_i)
       call update_boundaries(domain=domain, array=array_i, bc_types=boundaries, dirichlet_values=dir_val_int)
 
       call check_halo_integer(domain=domain, array=array_i)
       call check_boundary_integer(domain=domain, array=array_i, bc_types=boundaries, dirichlet_values=dir_val_int)
 
-      if (rank == 0) print *, "Array smol Int"
       call update_mpi_halo(domain=domain, array=array_smol_i)
       call update_boundaries(domain=domain, array=array_smol_i, bc_types=boundaries, dirichlet_values=dir_val_int)
 
       call check_halo_integer(domain=domain, array=array_smol_i)
       call check_boundary_integer(domain=domain, array=array_smol_i, bc_types=boundaries, dirichlet_values=dir_val_int)
-
-      call MPI_Barrier(comm=comm_cart, ierror=ierr)
    end do
    finish = MPI_WTime()
-   if (rank == 0) print "(A,1X,F8.2,A)", "MPI TIME:", finish - start, "s"
-
-   ! Since the tests above pass
-   if (rank == 0) print *, "Success!"
+   if (rank == 0) then
+      print "(A,1X,F8.2,A)", "MPI TIME:", finish - start, "s"
+      print *, "Success!"
+   end if
 
    call MPI_Finalize(ierror=ierr)
 
