@@ -114,7 +114,7 @@ contains
       self%initialized = .true.
    end subroutine initialize_mpi_domain
 
-   module subroutine set_periodicity(self, bc_types)
+   subroutine set_periodicity(self, bc_types)
       !! Derives per-axis periodicity from the six face boundary conditions by setting `self%periodic(3)`.
       !! An axis is periodic only if both opposing faces are set to `PERIODIC`.
       !! Note: `X_DIR`/`Y_DIR`/`Z_DIR` are 0-based (MPI convention); `periodic` is 1-based.
@@ -129,7 +129,7 @@ contains
       self%periodic(Z_DIR + 1) = (bc_types(D_LOW) == PERIODIC .and. bc_types(D_HIGH) == PERIODIC)
    end subroutine set_periodicity
 
-   module subroutine determine_neighbors(self)
+   subroutine determine_neighbors(self)
       !! Finds the ranks of the 6 nearest neighbors by shifting ±1 in X, Y, and Z. Populates `self%neighbors(6)`.
       class(mpi_domain_t), intent(in out) :: self
       integer :: ierr, west, east, south, north, low, high
@@ -143,7 +143,7 @@ contains
       self%neighbors = [west, east, south, north, low, high]
    end subroutine determine_neighbors
 
-   pure module subroutine check_physical_boundaries(self)
+   pure subroutine check_physical_boundaries(self)
       !! Marks which faces are physical boundaries and whether this rank is fully interior.
       !! A face is a physical boundary when its neighbor is `MPI_PROC_NULL`.
       !! A rank is interior when none of its six faces are physical boundaries —
@@ -157,49 +157,49 @@ contains
       self%is_interior = .not. any(self%is_boundary_face)
    end subroutine check_physical_boundaries
 
-   pure module function get_domain_communicator(self) result(comm)
+   pure function get_domain_communicator(self) result(comm)
       class(mpi_domain_t), intent(in) :: self
       type(MPI_Comm) :: comm
       comm = self%comm
    end function get_domain_communicator
 
-   pure module function get_domain_rank(self) result(rank)
+   pure function get_domain_rank(self) result(rank)
       class(mpi_domain_t), intent(in) :: self
       integer :: rank
       rank = self%rank
    end function get_domain_rank
 
-   pure module function get_domain_neighbors(self) result(neighbors_array)
+   pure function get_domain_neighbors(self) result(neighbors_array)
       class(mpi_domain_t), intent(in) :: self
       integer :: neighbors_array(6)
       neighbors_array = self%neighbors
    end function get_domain_neighbors
 
-   pure module function get_domain_size(self) result(comm_size)
+   pure function get_domain_size(self) result(comm_size)
       class(mpi_domain_t), intent(in) :: self
       integer :: comm_size
       comm_size = self%size
    end function get_domain_size
 
-   pure module function get_decomposition_coords(self) result(coordinates)
+   pure function get_decomposition_coords(self) result(coordinates)
       class(mpi_domain_t), intent(in) :: self
       integer :: coordinates(3)
       coordinates = self%coords
    end function get_decomposition_coords
 
-   pure module function get_domain_dims(self) result(requested_dims)
+   pure function get_domain_dims(self) result(dims)
       class(mpi_domain_t), intent(in) :: self
       integer :: requested_dims(3)
       requested_dims = self%dims
    end function get_domain_dims
 
-   pure module function get_periodic_dims(self) result(periodic_dims)
+   pure function get_periodic_dims(self) result(periodic_dims)
       class(mpi_domain_t), intent(in) :: self
       logical :: periodic_dims(3)
       periodic_dims = self%periodic
    end function get_periodic_dims
 
-   module function coords_to_rank(self, coords) result(rank)
+   function coords_to_rank(self, coords) result(rank)
       class(mpi_domain_t), intent(in) :: self
       integer, intent(in) :: coords(3)
       integer :: rank
@@ -208,7 +208,7 @@ contains
       if (ierr /= MPI_SUCCESS) call self%abort("ERROR: MPI: Cart_rank failed..")
    end function coords_to_rank
 
-   module subroutine abort_mpi_processes(self, msg, errorcode)
+   subroutine abort_mpi_processes(self, msg, errorcode)
       !! Logs a message and aborts all MPI processes.
       !! Uses `ABORT_ERRORCODE` (111) by default; callers may pass a specific error code
       !! via the optional `errorcode` argument for finer-grained diagnostics.
