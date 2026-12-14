@@ -29,59 +29,53 @@ contains
 
       type(MPI_Status) :: status
       type(MPI_Comm) :: comm_cart
-      integer :: nx, ny, nz, x_face_size, y_face_size, z_face_size
       integer :: neighbors(6), ierr
-
-      nx = handle%grid_shape(1)
-      ny = handle%grid_shape(2)
-      nz = handle%grid_shape(3)
-      x_face_size = ny * nz
-      y_face_size = nx * nz
-      z_face_size = nx * ny
 
       neighbors = domain%get_neighbors()
       comm_cart = domain%get_communicator()
 
-      ! --- X axis (both directions before Y so X-ghosts are fresh for Y-edges) ---
-      handle%send_x_r(:, :) = array(nx - 1, :, :)
-      call MPI_Sendrecv(handle%send_x_r(1, 1), x_face_size, MPI_REAL, neighbors(D_EAST), TAG_X_POS, &
-            handle%recv_x_r(1, 1), x_face_size, MPI_REAL, neighbors(D_WEST), TAG_X_POS, &
-            comm_cart, status, ierr)
-      if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_Sendrecv (X+) failed.")
-      if (neighbors(D_WEST) /= MPI_PROC_NULL) array(1, :, :) = handle%recv_x_r
+      associate(nx => handle%grid_shape(1), ny => handle%grid_shape(2), nz => handle%grid_shape(3))
+         ! --- X axis (both directions before Y so X-ghosts are fresh for Y-edges) ---
+         handle%send_x_r(:, :) = array(nx - 1, :, :)
+         call MPI_Sendrecv(handle%send_x_r(1, 1), handle%x_face_size, MPI_REAL, neighbors(D_EAST), TAG_X_POS, &
+               handle%recv_x_r(1, 1), handle%x_face_size, MPI_REAL, neighbors(D_WEST), TAG_X_POS, &
+               comm_cart, status, ierr)
+         if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_Sendrecv (X+) failed.")
+         if (neighbors(D_WEST) /= MPI_PROC_NULL) array(1, :, :) = handle%recv_x_r
 
-      handle%send_x_r(:, :) = array(2, :, :)
-      call MPI_Sendrecv(handle%send_x_r(1, 1), x_face_size, MPI_REAL, neighbors(D_WEST), TAG_X_NEG, &
-            handle%recv_x_r(1, 1), x_face_size, MPI_REAL, neighbors(D_EAST), TAG_X_NEG, &
-            comm_cart, status, ierr)
-      if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_Sendrecv (X-) failed.")
-      if (neighbors(D_EAST) /= MPI_PROC_NULL) array(nx, :, :) = handle%recv_x_r
+         handle%send_x_r(:, :) = array(2, :, :)
+         call MPI_Sendrecv(handle%send_x_r(1, 1), handle%x_face_size, MPI_REAL, neighbors(D_WEST), TAG_X_NEG, &
+               handle%recv_x_r(1, 1), handle%x_face_size, MPI_REAL, neighbors(D_EAST), TAG_X_NEG, &
+               comm_cart, status, ierr)
+         if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_Sendrecv (X-) failed.")
+         if (neighbors(D_EAST) /= MPI_PROC_NULL) array(nx, :, :) = handle%recv_x_r
 
-      ! --- Y axis (both directions before Z so XY-edges are fresh for Z-corners) ---
-      handle%send_y_r(:, :) = array(:, ny - 1, :)
-      call MPI_Sendrecv(handle%send_y_r(1, 1), y_face_size, MPI_REAL, neighbors(D_NORTH), TAG_Y_POS, &
-            handle%recv_y_r(1, 1), y_face_size, MPI_REAL, neighbors(D_SOUTH), TAG_Y_POS, &
-            comm_cart, status, ierr)
-      if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_Sendrecv (Y+) failed.")
-      if (neighbors(D_SOUTH) /= MPI_PROC_NULL) array(:, 1, :) = handle%recv_y_r
+         ! --- Y axis (both directions before Z so XY-edges are fresh for Z-corners) ---
+         handle%send_y_r(:, :) = array(:, ny - 1, :)
+         call MPI_Sendrecv(handle%send_y_r(1, 1), handle%y_face_size, MPI_REAL, neighbors(D_NORTH), TAG_Y_POS, &
+               handle%recv_y_r(1, 1), handle%y_face_size, MPI_REAL, neighbors(D_SOUTH), TAG_Y_POS, &
+               comm_cart, status, ierr)
+         if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_Sendrecv (Y+) failed.")
+         if (neighbors(D_SOUTH) /= MPI_PROC_NULL) array(:, 1, :) = handle%recv_y_r
 
-      handle%send_y_r(:, :) = array(:, 2, :)
-      call MPI_Sendrecv(handle%send_y_r(1, 1), y_face_size, MPI_REAL, neighbors(D_SOUTH), TAG_Y_NEG, &
-            handle%recv_y_r(1, 1), y_face_size, MPI_REAL, neighbors(D_NORTH), TAG_Y_NEG, &
-            comm_cart, status, ierr)
-      if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_Sendrecv (Y-) failed.")
-      if (neighbors(D_NORTH) /= MPI_PROC_NULL) array(:, ny, :) = handle%recv_y_r
+         handle%send_y_r(:, :) = array(:, 2, :)
+         call MPI_Sendrecv(handle%send_y_r(1, 1), handle%y_face_size, MPI_REAL, neighbors(D_SOUTH), TAG_Y_NEG, &
+               handle%recv_y_r(1, 1), handle%y_face_size, MPI_REAL, neighbors(D_NORTH), TAG_Y_NEG, &
+               comm_cart, status, ierr)
+         if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_Sendrecv (Y-) failed.")
+         if (neighbors(D_NORTH) /= MPI_PROC_NULL) array(:, ny, :) = handle%recv_y_r
 
-      ! --- Z axis (contiguous in memory, no pack/unpack buffer needed) ---
-      call MPI_Sendrecv(array(1, 1, nz - 1), z_face_size, MPI_REAL, neighbors(D_HIGH), TAG_Z_POS, &
-            array(1, 1, 1), z_face_size, MPI_REAL, neighbors(D_LOW), TAG_Z_POS, &
-            comm_cart, status, ierr)
-      if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_Sendrecv (Z+) failed.")
+         ! --- Z axis (contiguous in memory, no pack/unpack buffer needed) ---
+         call MPI_Sendrecv(array(1, 1, nz - 1), handle%z_face_size, MPI_REAL, neighbors(D_HIGH), TAG_Z_POS, &
+               array(1, 1, 1), handle%z_face_size, MPI_REAL, neighbors(D_LOW), TAG_Z_POS, &
+               comm_cart, status, ierr)
+         if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_Sendrecv (Z+) failed.")
 
-      call MPI_Sendrecv(array(1, 1, 2), z_face_size, MPI_REAL, neighbors(D_LOW), TAG_Z_NEG, &
-            array(1, 1, nz), z_face_size, MPI_REAL, neighbors(D_HIGH), TAG_Z_NEG, &
-            comm_cart, status, ierr)
-      if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_Sendrecv (Z-) failed.")
+         call MPI_Sendrecv(array(1, 1, 2), handle%z_face_size, MPI_REAL, neighbors(D_LOW), TAG_Z_NEG, &
+               array(1, 1, nz), handle%z_face_size, MPI_REAL, neighbors(D_HIGH), TAG_Z_NEG, &
+               comm_cart, status, ierr)
+         if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_Sendrecv (Z-) failed.")
+      end associate
    end subroutine update_mpi_halo_real
 
    subroutine update_mpi_halo_integer(domain, handle, array)
@@ -91,59 +85,53 @@ contains
 
       type(MPI_Status) :: status
       type(MPI_Comm) :: comm_cart
-      integer :: nx, ny, nz, x_face_size, y_face_size, z_face_size
       integer :: neighbors(6), ierr
-
-      nx = handle%grid_shape(1)
-      ny = handle%grid_shape(2)
-      nz = handle%grid_shape(3)
-      x_face_size = ny * nz
-      y_face_size = nx * nz
-      z_face_size = nx * ny
 
       neighbors = domain%get_neighbors()
       comm_cart = domain%get_communicator()
 
-      ! --- X axis ---
-      handle%send_x_i(:, :) = array(nx - 1, :, :)
-      call MPI_Sendrecv(handle%send_x_i(1, 1), x_face_size, MPI_INTEGER, neighbors(D_EAST), TAG_X_POS, &
-            handle%recv_x_i(1, 1), x_face_size, MPI_INTEGER, neighbors(D_WEST), TAG_X_POS, &
-            comm_cart, status, ierr)
-      if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_Sendrecv (X+) failed.")
-      if (neighbors(D_WEST) /= MPI_PROC_NULL) array(1, :, :) = handle%recv_x_i
+      associate(nx => handle%grid_shape(1), ny => handle%grid_shape(2), nz => handle%grid_shape(3))
+         ! --- X axis ---
+         handle%send_x_i(:, :) = array(nx - 1, :, :)
+         call MPI_Sendrecv(handle%send_x_i(1, 1), handle%x_face_size, MPI_INTEGER, neighbors(D_EAST), TAG_X_POS, &
+               handle%recv_x_i(1, 1), handle%x_face_size, MPI_INTEGER, neighbors(D_WEST), TAG_X_POS, &
+               comm_cart, status, ierr)
+         if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_Sendrecv (X+) failed.")
+         if (neighbors(D_WEST) /= MPI_PROC_NULL) array(1, :, :) = handle%recv_x_i
 
-      handle%send_x_i(:, :) = array(2, :, :)
-      call MPI_Sendrecv(handle%send_x_i(1, 1), x_face_size, MPI_INTEGER, neighbors(D_WEST), TAG_X_NEG, &
-            handle%recv_x_i(1, 1), x_face_size, MPI_INTEGER, neighbors(D_EAST), TAG_X_NEG, &
-            comm_cart, status, ierr)
-      if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_Sendrecv (X-) failed.")
-      if (neighbors(D_EAST) /= MPI_PROC_NULL) array(nx, :, :) = handle%recv_x_i
+         handle%send_x_i(:, :) = array(2, :, :)
+         call MPI_Sendrecv(handle%send_x_i(1, 1), handle%x_face_size, MPI_INTEGER, neighbors(D_WEST), TAG_X_NEG, &
+               handle%recv_x_i(1, 1), handle%x_face_size, MPI_INTEGER, neighbors(D_EAST), TAG_X_NEG, &
+               comm_cart, status, ierr)
+         if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_Sendrecv (X-) failed.")
+         if (neighbors(D_EAST) /= MPI_PROC_NULL) array(nx, :, :) = handle%recv_x_i
 
-      ! --- Y axis ---
-      handle%send_y_i(:, :) = array(:, ny - 1, :)
-      call MPI_Sendrecv(handle%send_y_i(1, 1), y_face_size, MPI_INTEGER, neighbors(D_NORTH), TAG_Y_POS, &
-            handle%recv_y_i(1, 1), y_face_size, MPI_INTEGER, neighbors(D_SOUTH), TAG_Y_POS, &
-            comm_cart, status, ierr)
-      if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_Sendrecv (Y+) failed.")
-      if (neighbors(D_SOUTH) /= MPI_PROC_NULL) array(:, 1, :) = handle%recv_y_i
+         ! --- Y axis ---
+         handle%send_y_i(:, :) = array(:, ny - 1, :)
+         call MPI_Sendrecv(handle%send_y_i(1, 1), handle%y_face_size, MPI_INTEGER, neighbors(D_NORTH), TAG_Y_POS, &
+               handle%recv_y_i(1, 1), handle%y_face_size, MPI_INTEGER, neighbors(D_SOUTH), TAG_Y_POS, &
+               comm_cart, status, ierr)
+         if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_Sendrecv (Y+) failed.")
+         if (neighbors(D_SOUTH) /= MPI_PROC_NULL) array(:, 1, :) = handle%recv_y_i
 
-      handle%send_y_i(:, :) = array(:, 2, :)
-      call MPI_Sendrecv(handle%send_y_i(1, 1), y_face_size, MPI_INTEGER, neighbors(D_SOUTH), TAG_Y_NEG, &
-            handle%recv_y_i(1, 1), y_face_size, MPI_INTEGER, neighbors(D_NORTH), TAG_Y_NEG, &
-            comm_cart, status, ierr)
-      if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_Sendrecv (Y-) failed.")
-      if (neighbors(D_NORTH) /= MPI_PROC_NULL) array(:, ny, :) = handle%recv_y_i
+         handle%send_y_i(:, :) = array(:, 2, :)
+         call MPI_Sendrecv(handle%send_y_i(1, 1), handle%y_face_size, MPI_INTEGER, neighbors(D_SOUTH), TAG_Y_NEG, &
+               handle%recv_y_i(1, 1), handle%y_face_size, MPI_INTEGER, neighbors(D_NORTH), TAG_Y_NEG, &
+               comm_cart, status, ierr)
+         if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_Sendrecv (Y-) failed.")
+         if (neighbors(D_NORTH) /= MPI_PROC_NULL) array(:, ny, :) = handle%recv_y_i
 
-      ! --- Z axis ---
-      call MPI_Sendrecv(array(1, 1, nz - 1), z_face_size, MPI_INTEGER, neighbors(D_HIGH), TAG_Z_POS, &
-            array(1, 1, 1), z_face_size, MPI_INTEGER, neighbors(D_LOW), TAG_Z_POS, &
-            comm_cart, status, ierr)
-      if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_Sendrecv (Z+) failed.")
+         ! --- Z axis ---
+         call MPI_Sendrecv(array(1, 1, nz - 1), handle%z_face_size, MPI_INTEGER, neighbors(D_HIGH), TAG_Z_POS, &
+               array(1, 1, 1), handle%z_face_size, MPI_INTEGER, neighbors(D_LOW), TAG_Z_POS, &
+               comm_cart, status, ierr)
+         if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_Sendrecv (Z+) failed.")
 
-      call MPI_Sendrecv(array(1, 1, 2), z_face_size, MPI_INTEGER, neighbors(D_LOW), TAG_Z_NEG, &
-            array(1, 1, nz), z_face_size, MPI_INTEGER, neighbors(D_HIGH), TAG_Z_NEG, &
-            comm_cart, status, ierr)
-      if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_Sendrecv (Z-) failed.")
+         call MPI_Sendrecv(array(1, 1, 2), handle%z_face_size, MPI_INTEGER, neighbors(D_LOW), TAG_Z_NEG, &
+               array(1, 1, nz), handle%z_face_size, MPI_INTEGER, neighbors(D_HIGH), TAG_Z_NEG, &
+               comm_cart, status, ierr)
+         if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_Sendrecv (Z-) failed.")
+      end associate
    end subroutine update_mpi_halo_integer
 
 end module mpi_halo
