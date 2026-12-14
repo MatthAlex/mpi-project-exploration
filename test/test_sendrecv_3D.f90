@@ -12,7 +12,7 @@ program test_sendrecv_3D
    use mpi_halo, only: update_mpi_halo
    use mpi_halo_types, only: mpi_halo_handle_t
    use test_boundary, only: check_boundary_real, check_boundary_integer
-   use test_halo, only: check_halo_real, check_halo_integer
+   use test_halo, only: check_halo_real, check_halo_integer, poison_halos_real, poison_halos_int
    implicit none(type, external)
 
    type(mpi_domain_t) :: domain
@@ -58,24 +58,28 @@ program test_sendrecv_3D
 
    start = MPI_WTime()
    do i = 1, iterations
+      call poison_halos_real(a=array, val=-999.0_sp)
       call update_mpi_halo(domain=domain, handle=handle_full, array=array)
       call update_boundaries(domain=domain, array=array, bc_types=boundaries, dirichlet_values=dir_val)
 
       call check_halo_real(domain=domain, array=array)
       call check_boundary_real(domain=domain, array=array, bc_types=boundaries, dirichlet_values=dir_val)
 
+      call poison_halos_real(a=array_smol, val=-999.0_sp)
       call update_mpi_halo(domain=domain, handle=handle_smol, array=array_smol)
       call update_boundaries(domain=domain, array=array_smol, bc_types=boundaries, dirichlet_values=dir_val)
 
       call check_halo_real(domain=domain, array=array_smol)
       call check_boundary_real(domain=domain, array=array_smol, bc_types=boundaries, dirichlet_values=dir_val)
 
+      call poison_halos_int(a=array_i, val=-999)
       call update_mpi_halo(domain=domain, handle=handle_full, array=array_i)
       call update_boundaries(domain=domain, array=array_i, bc_types=boundaries, dirichlet_values=dir_val_int)
 
       call check_halo_integer(domain=domain, array=array_i)
       call check_boundary_integer(domain=domain, array=array_i, bc_types=boundaries, dirichlet_values=dir_val_int)
 
+      call poison_halos_int(a=array_smol_i, val=-999)
       call update_mpi_halo(domain=domain, handle=handle_smol, array=array_smol_i)
       call update_boundaries(domain=domain, array=array_smol_i, bc_types=boundaries, dirichlet_values=dir_val_int)
 
