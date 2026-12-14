@@ -1,100 +1,150 @@
 module test_halo
-   use lib_mpi_enums, only: D_WEST, D_EAST, D_SOUTH, D_NORTH, D_LOW, D_HIGH
    use lib_mpi_precision, only: sp
    use mpi_domain_types, only: mpi_domain_t
    implicit none(type, external)
    private
-   public :: check_halo_real, check_halo_integer
+   public :: check_halo_real, check_halo_integer, poison_halos_real, poison_halos_int
+
 contains
 
+   !> Verifies all 26 halo regions (6 faces, 12 edges, 8 corners) that do not
+   !> cross a non-periodic physical boundary against `coords_to_rank`.
    subroutine check_halo_real(domain, array)
-      !! Check that all* values of each halo face are equal to the Neighbouring Rank for REAL array
-      !! Caveat: Corners and edges are excluded, as order of SendRecv may seed values to those points,
-      !! that don't belong to the actual neighbours.
-      !! Reminder: we only test the non-physical halo regions
       class(mpi_domain_t), intent(in) :: domain
       real(kind=sp), dimension(:, :, :), intent(in) :: array
-      integer :: neighbors(6)
-      logical :: is_bc_face(6)
-      integer :: face
-      neighbors = domain%get_neighbors()
-      is_bc_face = domain%is_boundary_face(:)
 
-      do face = D_WEST, D_HIGH
-         if (is_bc_face(face)) cycle
+      integer :: coords(3), dims(3), nbr_coords(3)
+      logical :: periodic(3), is_valid
+      integer :: nx, ny, nz, dx, dy, dz
+      integer :: i1, i2, j1, j2, k1, k2, expected_rank
 
-         select case (face)
-         case (D_WEST)
-            if (any(int(array(1, 2:size(array, 2) - 1, 2:size(array, 3) - 1)) /= neighbors(D_WEST))) then
-               call domain%abort("TEST HALO: Not OK in west")
-            end if
-         case (D_EAST)
-            if (any(int(array(size(array, 1), 2:size(array, 2) - 1, 2:size(array, 3) - 1)) /= neighbors(D_EAST))) then
-               call domain%abort("TEST HALO: Not OK in east")
-            end if
-         case (D_SOUTH)
-            if (any(int(array(2:size(array, 1) - 1, 1, 2:size(array, 3) - 1)) /= neighbors(D_SOUTH))) then
-               call domain%abort("TEST HALO: Not OK in south")
-            end if
-         case (D_NORTH)
-            if (any(int(array(2:size(array, 1) - 1, size(array, 2), 2:size(array, 3) - 1)) /= neighbors(D_NORTH))) then
-               call domain%abort("TEST HALO: Not OK in north")
-            end if
-         case (D_LOW)
-            if (any(int(array(2:size(array, 1) - 1, 2:size(array, 2) - 1, 1)) /= neighbors(D_LOW))) then
-               call domain%abort("TEST HALO: Not OK in low")
-            end if
-         case (D_HIGH)
-            if (any(int(array(2:size(array, 1) - 1, 2:size(array, 2) - 1, size(array, 3))) /= neighbors(D_HIGH))) then
-               call domain%abort("TEST HALO: Not OK in high")
-            end if
-         case default
-            call domain%abort("TEST HALO: Wrong direction index")
-         end select
+      coords = domain%get_coords()
+      dims = domain%get_dims()
+      periodic = domain%get_periodicity()
+      nx = size(array, 1)
+      ny = size(array, 2)
+      nz = size(array, 3)
+
+      do dz = -1, 1
+         do dy = -1, 1
+            do dx = -1, 1
+               if (dx == 0 .and. dy == 0 .and. dz == 0) cycle
+
+               nbr_coords = coords + [dx, dy, dz]
+               call resolve_neighbor_coords(nbr_coords, dims, periodic, is_valid)
+               if (.not. is_valid) cycle
+
+               expected_rank = domain%coords_to_rank(nbr_coords)
+               call slice_bounds(dx, nx, i1, i2)
+               call slice_bounds(dy, ny, j1, j2)
+               call slice_bounds(dz, nz, k1, k2)
+
+               if (any(nint(array(i1:i2, j1:j2, k1:k2)) /= expected_rank)) then
+                  call domain%abort("TEST HALO REAL: Mismatch in 26-neighbor halo region.")
+               end if
+            end do
+         end do
       end do
    end subroutine check_halo_real
 
    subroutine check_halo_integer(domain, array)
       class(mpi_domain_t), intent(in) :: domain
       integer, dimension(:, :, :), intent(in) :: array
-      integer :: neighbors(6)
-      logical :: is_bc_face(6)
-      integer :: face
 
-      neighbors = domain%get_neighbors()
-      is_bc_face = domain%is_boundary_face(:)
+      integer :: coords(3), dims(3), nbr_coords(3)
+      logical :: periodic(3), is_valid
+      integer :: nx, ny, nz, dx, dy, dz
+      integer :: i1, i2, j1, j2, k1, k2, expected_rank
 
-      do face = D_WEST, D_HIGH
-         if (is_bc_face(face)) cycle
+      coords = domain%get_coords()
+      dims = domain%get_dims()
+      periodic = domain%get_periodicity()
+      nx = size(array, 1)
+      ny = size(array, 2)
+      nz = size(array, 3)
 
-         select case (face)
-         case (D_WEST)
-            if (any(array(1, 2:size(array, 2) - 1, 2:size(array, 3) - 1) /= neighbors(D_WEST))) then
-               call domain%abort("TEST HALO INT: Not OK in west")
-            end if
-         case (D_EAST)
-            if (any(array(size(array, 1), 2:size(array, 2) - 1, 2:size(array, 3) - 1) /= neighbors(D_EAST))) then
-               call domain%abort("TEST HALO INT: Not OK in east")
-            end if
-         case (D_SOUTH)
-            if (any(array(2:size(array, 1) - 1, 1, 2:size(array, 3) - 1) /= neighbors(D_SOUTH))) then
-               call domain%abort("TEST HALO INT: Not OK in south")
-            end if
-         case (D_NORTH)
-            if (any(array(2:size(array, 1) - 1, size(array, 2), 2:size(array, 3) - 1) /= neighbors(D_NORTH))) then
-               call domain%abort("TEST HALO INT: Not OK in north")
-            end if
-         case (D_LOW)
-            if (any(array(2:size(array, 1) - 1, 2:size(array, 2) - 1, 1) /= neighbors(D_LOW))) then
-               call domain%abort("TEST HALO INT: Not OK in low")
-            end if
-         case (D_HIGH)
-            if (any(array(2:size(array, 1) - 1, 2:size(array, 2) - 1, size(array, 3)) /= neighbors(D_HIGH))) then
-               call domain%abort("TEST HALO INT: Not OK in high")
-            end if
-         case default
-            call domain%abort("TEST HALO INT: Wrong direction index")
-         end select
+      do dz = -1, 1
+         do dy = -1, 1
+            do dx = -1, 1
+               if (dx == 0 .and. dy == 0 .and. dz == 0) cycle
+
+               nbr_coords = coords + [dx, dy, dz]
+               call resolve_neighbor_coords(nbr_coords, dims, periodic, is_valid)
+               if (.not. is_valid) cycle
+
+               expected_rank = domain%coords_to_rank(nbr_coords)
+               call slice_bounds(dx, nx, i1, i2)
+               call slice_bounds(dy, ny, j1, j2)
+               call slice_bounds(dz, nz, k1, k2)
+
+               if (any(array(i1:i2, j1:j2, k1:k2) /= expected_rank)) then
+                  call domain%abort("TEST HALO INT: Mismatch in 26-neighbor halo region.")
+               end if
+            end do
+         end do
       end do
    end subroutine check_halo_integer
+
+   pure subroutine resolve_neighbor_coords(nbr_coords, dims, periodic, is_valid)
+      !! Wraps periodic axes; sets `is_valid = .false.` if any non-periodic axis goes out of bounds.
+      integer, intent(inout) :: nbr_coords(3)
+      integer, intent(in) :: dims(3)
+      logical, intent(in) :: periodic(3)
+      logical, intent(out) :: is_valid
+      integer :: d
+
+      is_valid = .true.
+      do d = 1, 3
+         if (periodic(d)) then
+            nbr_coords(d) = modulo(nbr_coords(d), dims(d))
+         else if (nbr_coords(d) < 0 .or. nbr_coords(d) >= dims(d)) then
+            is_valid = .false.
+            return
+         end if
+      end do
+   end subroutine resolve_neighbor_coords
+
+   pure subroutine slice_bounds(offset, n, lo, hi)
+      integer, intent(in) :: offset, n
+      integer, intent(out) :: lo, hi
+
+      select case (offset)
+      case (-1)
+         lo = 1
+         hi = 1
+      case (0)
+         lo = 2
+         hi = n - 1
+      case (1)
+         lo = n
+         hi = n
+      end select
+   end subroutine slice_bounds
+
+   subroutine poison_halos_real(a, val)
+      real(kind=sp), intent(inout) :: a(:, :, :)
+      real(kind=sp), intent(in) :: val
+      associate(nx => size(a, 1), ny => size(a, 2), nz => size(a, 3))
+         a(1, :, :) = val
+         a(nx, :, :) = val
+         a(:, 1, :) = val
+         a(:, ny, :) = val
+         a(:, :, 1) = val
+         a(:, :, nz) = val
+      end associate
+   end subroutine poison_halos_real
+
+   subroutine poison_halos_int(a, val)
+      integer, intent(inout) :: a(:, :, :)
+      integer, intent(in) :: val
+      associate(nx => size(a, 1), ny => size(a, 2), nz => size(a, 3))
+         a(1, :, :) = val
+         a(nx, :, :) = val
+         a(:, 1, :) = val
+         a(:, ny, :) = val
+         a(:, :, 1) = val
+         a(:, :, nz) = val
+      end associate
+   end subroutine poison_halos_int
+
 end module test_halo

@@ -11,6 +11,9 @@ module mpi_halo_types
       real(sp), allocatable :: send_y_r(:, :), recv_y_r(:, :)
       integer, allocatable :: send_x_i(:, :), recv_x_i(:, :)
       integer, allocatable :: send_y_i(:, :), recv_y_i(:, :)
+      integer :: x_face_size = 0
+      integer :: y_face_size = 0
+      integer :: z_face_size = 0
    contains
       procedure, public :: initialize => init_halo_handle
       procedure, public :: finalize => finalize_halo_handle
@@ -37,6 +40,10 @@ contains
       nx = grid_shape(1)
       ny = grid_shape(2)
       nz = grid_shape(3)
+
+      self%x_face_size = ny * nz
+      self%y_face_size = nx * nz
+      self%z_face_size = nx * ny
 
       self%grid_shape = grid_shape
       allocate (self%send_x_r(ny, nz), self%recv_x_r(ny, nz))
