@@ -5,172 +5,145 @@ module mpi_halo
    use lib_mpi_enums, only: D_WEST, D_EAST, D_SOUTH, D_NORTH, D_LOW, D_HIGH
    use lib_mpi_precision, only: sp
    use mpi_domain_types, only: mpi_domain_t
+   use mpi_halo_types, only: mpi_halo_handle_t
    use mpi_f08, only: MPI_Sendrecv, MPI_Status, MPI_REAL, MPI_INTEGER, MPI_Comm, MPI_SUCCESS, MPI_PROC_NULL
    implicit none(type, external)
    private
    public :: update_mpi_halo
 
-   integer, parameter :: TAG_X = 1, TAG_Y = 2, TAG_Z = 3
-   !! MPI tags for X, Y, Z directions
+   integer, parameter :: TAG_X_POS = 1, TAG_X_NEG = 2
+   integer, parameter :: TAG_Y_POS = 3, TAG_Y_NEG = 4
+   integer, parameter :: TAG_Z_POS = 5, TAG_Z_NEG = 6
 
    interface update_mpi_halo
-      !! Generic interface that wraps the real(sp) and integer routines
-      module procedure update_mpi_halo_real_facade
-      module procedure update_mpi_halo_integer_facade
+      module procedure update_mpi_halo_real
+      module procedure update_mpi_halo_integer
    end interface update_mpi_halo
 
 contains
 
-   subroutine update_mpi_halo_real_facade(domain, array)
+   subroutine update_mpi_halo_real(domain, handle, array)
       class(mpi_domain_t), intent(in) :: domain
+      type(mpi_halo_handle_t), intent(inout) :: handle
       real(kind=sp), contiguous, intent(inout) :: array(:, :, :)
 
-      call update_mpi_halo_real(domain, array, size(array, 1), size(array, 2), size(array, 3))
-   end subroutine update_mpi_halo_real_facade
-
-   subroutine update_mpi_halo_integer_facade(domain, array)
-      class(mpi_domain_t), intent(in) :: domain
-      integer, contiguous, intent(inout) :: array(:, :, :)
-
-      call update_mpi_halo_integer(domain, array, size(array, 1), size(array, 2), size(array, 3))
-   end subroutine update_mpi_halo_integer_facade
-
-   !> Perform halo exchanges with nearest neighbors, in all 3 directions, for an array of kind sp
-   subroutine update_mpi_halo_real(domain, array, nx, ny, nz)
-      class(mpi_domain_t), intent(in) :: domain
-      real(kind=sp), contiguous, intent(in out) :: array(:, :, :)
-      integer, intent(in) :: nx, ny, nz
-      real(kind=sp) :: buffer_send_x(ny, nz), buffer_rcv_x(ny, nz)
-      real(kind=sp) :: buffer_send_y(nx, nz), buffer_rcv_y(nx, nz)
       type(MPI_Status) :: status
       type(MPI_Comm) :: comm_cart
-      integer :: X_FACE_SIZE, Y_FACE_SIZE, Z_FACE_SIZE
-      integer :: neighbors(6)
-      integer :: ierr
+      integer :: nx, ny, nz, x_face_size, y_face_size, z_face_size
+      integer :: neighbors(6), ierr
 
-      X_FACE_SIZE = ny * nz
-      Y_FACE_SIZE = nx * nz
-      Z_FACE_SIZE = nx * ny
-
-      buffer_rcv_x = 0.0_sp
-      buffer_rcv_y = 0.0_sp
+      nx = handle%grid_shape(1)
+      ny = handle%grid_shape(2)
+      nz = handle%grid_shape(3)
+      x_face_size = ny * nz
+      y_face_size = nx * nz
+      z_face_size = nx * ny
 
       neighbors = domain%get_neighbors()
       comm_cart = domain%get_communicator()
 
-      ! Exchange X direction; I send East halo to East neighbour, I receive West halo from West Neighbour
-      buffer_send_x(:, :) = array(nx - 1, :, :)
-      call MPI_Sendrecv(buffer_send_x(1, 1), X_FACE_SIZE, MPI_REAL, neighbors(D_EAST), TAG_X, &
-            buffer_rcv_x(1, 1), X_FACE_SIZE, MPI_REAL, neighbors(D_WEST), TAG_X, &
+      ! --- X axis (both directions before Y so X-ghosts are fresh for Y-edges) ---
+      handle%send_x_r(:, :) = array(nx - 1, :, :)
+      call MPI_Sendrecv(handle%send_x_r(1, 1), x_face_size, MPI_REAL, neighbors(D_EAST), TAG_X_POS, &
+            handle%recv_x_r(1, 1), x_face_size, MPI_REAL, neighbors(D_WEST), TAG_X_POS, &
             comm_cart, status, ierr)
-      if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_SendRecv failed...")
-      if (neighbors(D_WEST) /= MPI_PROC_NULL) array(1, :, :) = buffer_rcv_x
+      if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_Sendrecv (X+) failed.")
+      if (neighbors(D_WEST) /= MPI_PROC_NULL) array(1, :, :) = handle%recv_x_r
 
-      ! Exchange Y direction; I send North halo to North neighbour, I receive South halo from South Neighbour
-      buffer_send_y(:, :) = array(:, ny - 1, :)
-      call MPI_Sendrecv(buffer_send_y(1, 1), Y_FACE_SIZE, MPI_REAL, neighbors(D_NORTH), TAG_Y, &
-            buffer_rcv_y(1, 1), Y_FACE_SIZE, MPI_REAL, neighbors(D_SOUTH), TAG_Y, &
+      handle%send_x_r(:, :) = array(2, :, :)
+      call MPI_Sendrecv(handle%send_x_r(1, 1), x_face_size, MPI_REAL, neighbors(D_WEST), TAG_X_NEG, &
+            handle%recv_x_r(1, 1), x_face_size, MPI_REAL, neighbors(D_EAST), TAG_X_NEG, &
             comm_cart, status, ierr)
-      if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_SendRecv failed...")
-      if (neighbors(D_SOUTH) /= MPI_PROC_NULL) array(:, 1, :) = buffer_rcv_y
+      if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_Sendrecv (X-) failed.")
+      if (neighbors(D_EAST) /= MPI_PROC_NULL) array(nx, :, :) = handle%recv_x_r
 
-      ! Exchange Z direction; I send High halo to High neighbour, I receive Low halo from Low Neighbour
-      call MPI_Sendrecv(array(1, 1, nz - 1), Z_FACE_SIZE, MPI_REAL, neighbors(D_HIGH), TAG_Z, &
-            array(1, 1, 1), Z_FACE_SIZE, MPI_REAL, neighbors(D_LOW), TAG_Z, &
+      ! --- Y axis (both directions before Z so XY-edges are fresh for Z-corners) ---
+      handle%send_y_r(:, :) = array(:, ny - 1, :)
+      call MPI_Sendrecv(handle%send_y_r(1, 1), y_face_size, MPI_REAL, neighbors(D_NORTH), TAG_Y_POS, &
+            handle%recv_y_r(1, 1), y_face_size, MPI_REAL, neighbors(D_SOUTH), TAG_Y_POS, &
             comm_cart, status, ierr)
-      if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_SendRecv failed...")
+      if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_Sendrecv (Y+) failed.")
+      if (neighbors(D_SOUTH) /= MPI_PROC_NULL) array(:, 1, :) = handle%recv_y_r
 
-      ! Exchange X direction; I send West halo to West neighbour, I receive East halo from East Neighbour
-      buffer_send_x(:, :) = array(2, :, :)
-      call MPI_Sendrecv(buffer_send_x(1, 1), X_FACE_SIZE, MPI_REAL, neighbors(D_WEST), TAG_X, &
-            buffer_rcv_x(1, 1), X_FACE_SIZE, MPI_REAL, neighbors(D_EAST), TAG_X, &
+      handle%send_y_r(:, :) = array(:, 2, :)
+      call MPI_Sendrecv(handle%send_y_r(1, 1), y_face_size, MPI_REAL, neighbors(D_SOUTH), TAG_Y_NEG, &
+            handle%recv_y_r(1, 1), y_face_size, MPI_REAL, neighbors(D_NORTH), TAG_Y_NEG, &
             comm_cart, status, ierr)
-      if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_SendRecv failed...")
-      if (neighbors(D_EAST) /= MPI_PROC_NULL) array(nx, :, :) = buffer_rcv_x
+      if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_Sendrecv (Y-) failed.")
+      if (neighbors(D_NORTH) /= MPI_PROC_NULL) array(:, ny, :) = handle%recv_y_r
 
-      ! Exchange Y direction; I send South halo to South neighbour, I receive North halo from North Neighbour
-      buffer_send_y(:, :) = array(:, 2, :)
-      call MPI_Sendrecv(buffer_send_y(1, 1), Y_FACE_SIZE, MPI_REAL, neighbors(D_SOUTH), TAG_Y, &
-            buffer_rcv_y(1, 1), Y_FACE_SIZE, MPI_REAL, neighbors(D_NORTH), TAG_Y, &
+      ! --- Z axis (contiguous in memory, no pack/unpack buffer needed) ---
+      call MPI_Sendrecv(array(1, 1, nz - 1), z_face_size, MPI_REAL, neighbors(D_HIGH), TAG_Z_POS, &
+            array(1, 1, 1), z_face_size, MPI_REAL, neighbors(D_LOW), TAG_Z_POS, &
             comm_cart, status, ierr)
-      if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_SendRecv failed...")
-      if (neighbors(D_NORTH) /= MPI_PROC_NULL) array(:, ny, :) = buffer_rcv_y
+      if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_Sendrecv (Z+) failed.")
 
-      ! Exchange Z direction; I send Low halo to Low neighbour, I receive High halo from High Neighbour
-      call MPI_Sendrecv(array(1, 1, 2), Z_FACE_SIZE, MPI_REAL, neighbors(D_LOW), TAG_Z, &
-            array(1, 1, nz), Z_FACE_SIZE, MPI_REAL, neighbors(D_HIGH), TAG_Z, &
+      call MPI_Sendrecv(array(1, 1, 2), z_face_size, MPI_REAL, neighbors(D_LOW), TAG_Z_NEG, &
+            array(1, 1, nz), z_face_size, MPI_REAL, neighbors(D_HIGH), TAG_Z_NEG, &
             comm_cart, status, ierr)
-      if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_SendRecv failed...")
-
+      if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_Sendrecv (Z-) failed.")
    end subroutine update_mpi_halo_real
 
-   !> Perform halo exchanges in all 3 directions for an INTEGER array
-   subroutine update_mpi_halo_integer(domain, array, nx, ny, nz)
+   subroutine update_mpi_halo_integer(domain, handle, array)
       class(mpi_domain_t), intent(in) :: domain
-      integer, contiguous, intent(in out) :: array(:, :, :)
-      integer, intent(in) :: nx, ny, nz
-      integer :: buffer_send_x(ny, nz), buffer_rcv_x(ny, nz)
-      integer :: buffer_send_y(nx, nz), buffer_rcv_y(nx, nz)
+      type(mpi_halo_handle_t), intent(inout) :: handle
+      integer, contiguous, intent(inout) :: array(:, :, :)
+
       type(MPI_Status) :: status
       type(MPI_Comm) :: comm_cart
-      integer :: X_FACE_SIZE, Y_FACE_SIZE, Z_FACE_SIZE
-      integer :: neighbors(6)
-      integer :: ierr
+      integer :: nx, ny, nz, x_face_size, y_face_size, z_face_size
+      integer :: neighbors(6), ierr
 
-      X_FACE_SIZE = ny * nz
-      Y_FACE_SIZE = nx * nz
-      Z_FACE_SIZE = nx * ny
-
-      buffer_rcv_x = 0
-      buffer_rcv_y = 0
+      nx = handle%grid_shape(1)
+      ny = handle%grid_shape(2)
+      nz = handle%grid_shape(3)
+      x_face_size = ny * nz
+      y_face_size = nx * nz
+      z_face_size = nx * ny
 
       neighbors = domain%get_neighbors()
       comm_cart = domain%get_communicator()
 
-      ! Exchange X direction; I send East halo to East neighbour, I receive West halo from West Neighbour
-      buffer_send_x(:, :) = array(nx - 1, :, :)
-      call MPI_Sendrecv(buffer_send_x(1, 1), X_FACE_SIZE, MPI_INTEGER, neighbors(D_EAST), TAG_X, &
-            buffer_rcv_x(1, 1), X_FACE_SIZE, MPI_INTEGER, neighbors(D_WEST), TAG_X, &
+      ! --- X axis ---
+      handle%send_x_i(:, :) = array(nx - 1, :, :)
+      call MPI_Sendrecv(handle%send_x_i(1, 1), x_face_size, MPI_INTEGER, neighbors(D_EAST), TAG_X_POS, &
+            handle%recv_x_i(1, 1), x_face_size, MPI_INTEGER, neighbors(D_WEST), TAG_X_POS, &
             comm_cart, status, ierr)
-      if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_SendRecv failed...")
-      if (neighbors(D_WEST) /= MPI_PROC_NULL) array(1, :, :) = buffer_rcv_x
+      if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_Sendrecv (X+) failed.")
+      if (neighbors(D_WEST) /= MPI_PROC_NULL) array(1, :, :) = handle%recv_x_i
 
-      ! Exchange Y direction; I send North halo to North neighbour, I receive South halo from South Neighbour
-      buffer_send_y(:, :) = array(:, ny - 1, :)
-      call MPI_Sendrecv(buffer_send_y(1, 1), Y_FACE_SIZE, MPI_INTEGER, neighbors(D_NORTH), TAG_Y, &
-            buffer_rcv_y(1, 1), Y_FACE_SIZE, MPI_INTEGER, neighbors(D_SOUTH), TAG_Y, &
+      handle%send_x_i(:, :) = array(2, :, :)
+      call MPI_Sendrecv(handle%send_x_i(1, 1), x_face_size, MPI_INTEGER, neighbors(D_WEST), TAG_X_NEG, &
+            handle%recv_x_i(1, 1), x_face_size, MPI_INTEGER, neighbors(D_EAST), TAG_X_NEG, &
             comm_cart, status, ierr)
-      if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_SendRecv failed...")
-      if (neighbors(D_SOUTH) /= MPI_PROC_NULL) array(:, 1, :) = buffer_rcv_y
+      if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_Sendrecv (X-) failed.")
+      if (neighbors(D_EAST) /= MPI_PROC_NULL) array(nx, :, :) = handle%recv_x_i
 
-      ! Exchange Z direction; I send High halo to High neighbour, I receive Low halo from Low Neighbour
-      call MPI_Sendrecv(array(1, 1, nz - 1), Z_FACE_SIZE, MPI_INTEGER, neighbors(D_HIGH), TAG_Z, &
-            array(1, 1, 1), Z_FACE_SIZE, MPI_INTEGER, neighbors(D_LOW), TAG_Z, &
+      ! --- Y axis ---
+      handle%send_y_i(:, :) = array(:, ny - 1, :)
+      call MPI_Sendrecv(handle%send_y_i(1, 1), y_face_size, MPI_INTEGER, neighbors(D_NORTH), TAG_Y_POS, &
+            handle%recv_y_i(1, 1), y_face_size, MPI_INTEGER, neighbors(D_SOUTH), TAG_Y_POS, &
             comm_cart, status, ierr)
-      if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_SendRecv failed...")
+      if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_Sendrecv (Y+) failed.")
+      if (neighbors(D_SOUTH) /= MPI_PROC_NULL) array(:, 1, :) = handle%recv_y_i
 
-      ! Exchange X direction; I send West halo to West neighbour, I receive East halo from East Neighbour
-      buffer_send_x(:, :) = array(2, :, :)
-      call MPI_Sendrecv(buffer_send_x(1, 1), X_FACE_SIZE, MPI_INTEGER, neighbors(D_WEST), TAG_X, &
-            buffer_rcv_x(1, 1), X_FACE_SIZE, MPI_INTEGER, neighbors(D_EAST), TAG_X, &
+      handle%send_y_i(:, :) = array(:, 2, :)
+      call MPI_Sendrecv(handle%send_y_i(1, 1), y_face_size, MPI_INTEGER, neighbors(D_SOUTH), TAG_Y_NEG, &
+            handle%recv_y_i(1, 1), y_face_size, MPI_INTEGER, neighbors(D_NORTH), TAG_Y_NEG, &
             comm_cart, status, ierr)
-      if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_SendRecv failed...")
-      if (neighbors(D_EAST) /= MPI_PROC_NULL) array(nx, :, :) = buffer_rcv_x
+      if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_Sendrecv (Y-) failed.")
+      if (neighbors(D_NORTH) /= MPI_PROC_NULL) array(:, ny, :) = handle%recv_y_i
 
-      ! Exchange Y direction; I send South halo to South neighbour, I receive North halo from North Neighbour
-      buffer_send_y(:, :) = array(:, 2, :)
-      call MPI_Sendrecv(buffer_send_y(1, 1), Y_FACE_SIZE, MPI_INTEGER, neighbors(D_SOUTH), TAG_Y, &
-            buffer_rcv_y(1, 1), Y_FACE_SIZE, MPI_INTEGER, neighbors(D_NORTH), TAG_Y, &
+      ! --- Z axis ---
+      call MPI_Sendrecv(array(1, 1, nz - 1), z_face_size, MPI_INTEGER, neighbors(D_HIGH), TAG_Z_POS, &
+            array(1, 1, 1), z_face_size, MPI_INTEGER, neighbors(D_LOW), TAG_Z_POS, &
             comm_cart, status, ierr)
-      if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_SendRecv failed...")
-      if (neighbors(D_NORTH) /= MPI_PROC_NULL) array(:, ny, :) = buffer_rcv_y
+      if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_Sendrecv (Z+) failed.")
 
-      ! Exchange Z direction; I send Low halo to Low neighbour, I receive High halo from High Neighbour
-      call MPI_Sendrecv(array(1, 1, 2), Z_FACE_SIZE, MPI_INTEGER, neighbors(D_LOW), TAG_Z, &
-            array(1, 1, nz), Z_FACE_SIZE, MPI_INTEGER, neighbors(D_HIGH), TAG_Z, &
+      call MPI_Sendrecv(array(1, 1, 2), z_face_size, MPI_INTEGER, neighbors(D_LOW), TAG_Z_NEG, &
+            array(1, 1, nz), z_face_size, MPI_INTEGER, neighbors(D_HIGH), TAG_Z_NEG, &
             comm_cart, status, ierr)
-      if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_SendRecv failed...")
-
+      if (ierr /= MPI_SUCCESS) call domain%abort("ERROR: MPI: MPI_Sendrecv (Z-) failed.")
    end subroutine update_mpi_halo_integer
 
 end module mpi_halo
