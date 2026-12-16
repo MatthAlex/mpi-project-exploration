@@ -22,6 +22,10 @@ source-form = "free"
 [dependencies]
 mpi = "*"
 
+[preprocess]
+[preprocess.cpp]
+suffixes = ["F90", "f90"]
+
 [extra.fortitude.check]
 preview = true
 line-length = 132
